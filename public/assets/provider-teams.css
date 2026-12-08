@@ -19,12 +19,51 @@
     font-weight: 600;
 }
 
+.provider-teams .visit-patient-row.visit-row-unsaved td {
+    background-color: #fff3cd;
+}
+
+.provider-teams .visit-row-error:empty {
+    display: none;
+}
+
+.provider-teams .visit-row-error {
+    margin-top: 0.35rem;
+    max-width: 14rem;
+}
+
 .provider-teams .print-only {
     display: none;
 }
 
 .provider-teams .purpose {
     max-width: 52rem;
+}
+
+.provider-teams-excluded-member {
+    opacity: 0.85;
+}
+
+.provider-teams-removed-tag {
+    font-weight: 500;
+}
+
+.provider-teams-care-team-exclusions .btn-link {
+    font-size: 0.875rem;
+}
+
+.provider-teams-exclusions-pre-reveal {
+    visibility: hidden;
+}
+
+.provider-teams-exclusions-fallback-host {
+    display: none;
+}
+
+.provider-teams-exclusions-fallback-host.is-visible {
+    display: block;
+    border-top: 1px solid rgba(0, 0, 0, 0.08);
+    padding-top: 0.75rem;
 }
 
 @media print {

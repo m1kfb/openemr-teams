@@ -10,14 +10,21 @@ declare(strict_types=1);
 
 namespace OpenEMR\Modules\ProviderTeams\Service;
 
+use OpenEMR\Modules\ProviderTeams\Domain\CareTeamSyncBatchResult;
+use OpenEMR\Modules\ProviderTeams\Domain\ClinicTime;
+use OpenEMR\Modules\ProviderTeams\Domain\DateSpan;
+use OpenEMR\Modules\ProviderTeams\Http\CareTeamSyncFlash;
 use OpenEMR\Modules\ProviderTeams\Persistence\DirectoryStore;
 use OpenEMR\Modules\ProviderTeams\Persistence\TeamStore;
+use OpenEMR\Modules\ProviderTeams\Persistence\VisitStore;
 
 final class TeamAdmin
 {
     public function __construct(
         private readonly TeamStore $teams,
         private readonly DirectoryStore $directory,
+        private readonly CareTeamSync $careTeamSync,
+        private readonly VisitStore $visits,
     ) {
     }
 
@@ -46,7 +53,7 @@ final class TeamAdmin
     }
 
     /**
-     * @return list<array{pid: int, name: string, pubpid: string, position: int}>
+     * @return list<array{pid: int, name: string, pubpid: string, position: int, assigned_at: string, assigned_at_input: string}>
      */
     public function patients(int $teamId): array
     {
@@ -63,9 +70,10 @@ final class TeamAdmin
         return $this->teams->create($name, $notes, $active);
     }
 
-    public function update(int $teamId, string $name, string $notes, bool $active): void
+    public function update(int $teamId, string $name, string $notes, bool $active): ?CareTeamSyncBatchResult
     {
-        if ($this->teams->find($teamId) === null) {
+        $existing = $this->teams->find($teamId);
+        if ($existing === null) {
             throw new TeamRuleException('That team was not found.');
         }
         $name = $this->cleanName($name);
@@ -73,7 +81,12 @@ final class TeamAdmin
         if ($this->teams->nameTaken($name, $teamId)) {
             throw new TeamRuleException('A team with that name already exists.');
         }
+        $wasActive = (int) $existing['active'] === 1;
         $this->teams->update($teamId, $name, $notes, $active);
+        if ($wasActive && !$active) {
+            return $this->careTeamSync->clearModuleCareTeamForAllPatients($teamId);
+        }
+        return null;
     }
 
     public function addMember(int $teamId, int $userId): void
@@ -83,6 +96,7 @@ final class TeamAdmin
             throw new TeamRuleException('That staff member was not found.');
         }
         $this->teams->addMember($teamId, $userId);
+        $this->careTeamSync->syncTeamToAllPatients($teamId);
     }
 
     public function removeMember(int $teamId, int $userId): void
@@ -92,6 +106,7 @@ final class TeamAdmin
             throw new TeamRuleException('That staff member is not on this team.');
         }
         $this->teams->deactivateMember($teamId, $userId);
+        $this->careTeamSync->syncTeamToAllPatients($teamId);
     }
 
     public function assignPatient(int $teamId, int $pid): string
@@ -100,13 +115,72 @@ final class TeamAdmin
         if ($pid <= 0) {
             throw new TeamRuleException('That patient was not found.');
         }
-        return $this->teams->assignPatient($teamId, $pid);
+        $result = $this->teams->assignPatient($teamId, $pid);
+        if ($result === 'assigned') {
+            $this->careTeamSync->syncTeamToPatient($teamId, $pid);
+        }
+        return $result;
     }
 
     public function unassignPatient(int $teamId, int $pid): void
     {
         $this->requireTeam($teamId);
+        $this->careTeamSync->clearModuleCareTeamForPatient($teamId, $pid);
         $this->teams->unassignPatient($teamId, $pid);
+    }
+
+    /**
+     * @return array{
+     *   team_id: int,
+     *   team_name: string,
+     *   patient_count: int,
+     *   added: int,
+     *   removed: int,
+     *   care_team_sync: CareTeamSyncBatchResult
+     * }|null
+     */
+    public function pullCareTeamFromPatient(int $teamId, int $pid): ?array
+    {
+        $this->requireTeam($teamId);
+        $assignment = $this->teams->activeTeamForPatient($pid);
+        if ($assignment === null || (int) $assignment['team_id'] !== $teamId) {
+            throw new TeamRuleException('That patient is not on this team.');
+        }
+        return $this->careTeamSync->applyPatientCareTeamToProviderTeam($pid);
+    }
+
+    /**
+     * @param list<int|string> $patientIds
+     */
+    public function retryCareTeamSync(int $teamId, array $patientIds, string $context): CareTeamSyncBatchResult
+    {
+        $this->requireTeam($teamId);
+        $clean = [];
+        foreach ($this->parseStrictPatientIds($patientIds) as $pid) {
+            $assignment = $this->teams->activeTeamForPatient($pid);
+            if ($assignment === null || (int) $assignment['team_id'] !== $teamId) {
+                continue;
+            }
+            $clean[] = $pid;
+        }
+        if ($context === CareTeamSyncFlash::CONTEXT_DEACTIVATION_CLEANUP) {
+            return $this->careTeamSync->clearModuleCareTeamForPatients($teamId, $clean, true);
+        }
+        $team = $this->teams->find($teamId);
+        if ($team !== null && (int) $team['active'] !== 1) {
+            return $this->careTeamSync->clearModuleCareTeamForPatients($teamId, $clean, true);
+        }
+        return $this->careTeamSync->syncTeamToPatients($teamId, $clean);
+    }
+
+    public function careTeamSyncAvailable(): bool
+    {
+        return $this->careTeamSync->isAvailable();
+    }
+
+    public function activePatientCount(int $teamId): int
+    {
+        return $this->teams->activePatientCount($teamId);
     }
 
     /**
@@ -127,6 +201,50 @@ final class TeamAdmin
             $clean[$pid] = max(0, (int) $position);
         }
         $this->teams->savePositions($teamId, $clean);
+    }
+
+    public function updatePatientAssignedAt(
+        int $teamId,
+        int $pid,
+        string $rawAssignedAt,
+        bool $confirmed,
+        ?int $confirmAffectedCount = null,
+    ): void {
+        $this->requireTeam($teamId);
+        if ($pid <= 0) {
+            throw new TeamRuleException('That patient was not found.');
+        }
+        $assignment = $this->teams->findActivePatientAssignment($teamId, $pid);
+        if ($assignment === null) {
+            throw new TeamRuleException('That patient is not on this team.');
+        }
+        $assignedAt = DateSpan::assignedAt($rawAssignedAt);
+        if ($assignedAt === null) {
+            throw new TeamRuleException('Enter a valid team join date and time.');
+        }
+        $assignedAtDt = ClinicTime::parseStored($assignedAt);
+        if ($assignedAtDt === null) {
+            throw new TeamRuleException('Enter a valid team join date and time.');
+        }
+        if ($assignedAtDt > ClinicTime::now()) {
+            throw new TeamRuleException('Team join date cannot be in the future.');
+        }
+        $stored = ClinicTime::formatStored($assignedAtDt);
+        $currentDt = ClinicTime::parseStored($assignment['assigned_at']);
+        if ($currentDt !== null && $assignedAtDt > $currentDt) {
+            $affected = $this->visits->countVisitsExcludedByJoin($teamId, $pid, $stored);
+            if ($affected > 0 && !$confirmed) {
+                throw new TeamJoinDateConfirmationRequired($affected, $pid, $rawAssignedAt);
+            }
+            if ($confirmed && $affected > 0) {
+                if ($confirmAffectedCount === null || $confirmAffectedCount !== $affected) {
+                    throw new TeamRuleException(
+                        'The affected visit count changed. Save the join date again and confirm.'
+                    );
+                }
+            }
+        }
+        $this->teams->updateAssignedAt($teamId, $pid, $stored);
     }
 
     /**
@@ -177,5 +295,29 @@ final class TeamAdmin
             throw new TeamRuleException('Notes must be 2000 characters or fewer.');
         }
         return $notes;
+    }
+
+    /**
+     * @param list<int|string> $patientIds
+     * @return list<int>
+     */
+    private function parseStrictPatientIds(array $patientIds): array
+    {
+        $clean = [];
+        foreach ($patientIds as $patientId) {
+            if (!is_scalar($patientId)) {
+                continue;
+            }
+            $raw = trim((string) $patientId);
+            if ($raw === '' || !ctype_digit($raw)) {
+                continue;
+            }
+            $pid = (int) $raw;
+            if ($pid <= 0) {
+                continue;
+            }
+            $clean[$pid] = $pid;
+        }
+        return array_values($clean);
     }
 }

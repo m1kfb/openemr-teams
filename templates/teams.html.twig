@@ -6,6 +6,34 @@
 {% if notice %}
     <div class="alert alert-success">{{ notice|text }}</div>
 {% endif %}
+{% if syncWarning %}
+    <div class="alert alert-warning" role="alert">
+        <p class="mb-2 font-weight-bold">{{ syncWarning.headline|text }}</p>
+        {% if syncWarning.failed %}
+            <ul class="mb-3 pl-3">
+                {% for row in syncWarning.failed %}
+                    <li class="mb-1">
+                        <a href="{{ row.demographics_url|attr }}">{{ row.name|text }}</a>
+                        {% if row.pubpid %}
+                            <span class="text-muted">({{ row.pubpid|text }})</span>
+                        {% endif %}
+                        — <span class="text-muted">{{ row.reason|text }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+            <form method="post" class="mb-0">
+                <input type="hidden" name="csrf_token" value="{{ csrf|attr }}">
+                <input type="hidden" name="action" value="retry_care_team_sync">
+                <input type="hidden" name="team_id" value="{{ syncWarning.team_id|attr }}">
+                <input type="hidden" name="retry_context" value="{{ syncWarning.retry_context|attr }}">
+                {% for pid in syncWarning.retry_pids %}
+                    <input type="hidden" name="retry_pid[]" value="{{ pid|attr }}">
+                {% endfor %}
+                <button type="submit" class="btn btn-sm btn-warning">{{ syncWarning.retry_button_label|text }}</button>
+            </form>
+        {% endif %}
+    </div>
+{% endif %}
 {% for error in errors %}
     <div class="alert alert-danger">{{ error|text }}</div>
 {% endfor %}
@@ -78,6 +106,42 @@
             </form>
 
             <div class="card mb-4">
+                <div class="card-header">{{ 'Care Team sync'|xlt }}</div>
+                <div class="card-body">
+                    {% if careTeamSyncAvailable %}
+                        <p class="text-muted">{{ 'When staff or patients change on this team, their OpenEMR Care Team is updated automatically. Changes made on a single patient Care Team stay on that patient unless you apply them to the whole provider team below.'|xlt }}</p>
+                        <p class="text-muted">{{ 'Only OpenEMR users are synced. Related persons and contacts on the Care Team are ignored.'|xlt }}</p>
+                        {% if patients %}
+                            <p>{{ 'Pull changes from this patient\'s Care Team'|xlt }}:</p>
+                            <ul class="list-group mb-0">
+                                {% for patient in patients %}
+                                    <li class="list-group-item d-flex justify-content-between align-items-center flex-wrap">
+                                        <span>
+                                            {{ patient.name|text }}
+                                            {% if patient.pubpid %}<span class="text-muted">({{ patient.pubpid|text }})</span>{% endif %}
+                                        </span>
+                                        <form method="post" class="mb-0 mt-2 mt-md-0 provider-teams-pull-care-team"
+                                              data-team-name="{{ team.name|attr }}"
+                                              data-patient-count="{{ teamPatientCount|attr }}">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf|attr }}">
+                                            <input type="hidden" name="action" value="pull_care_team">
+                                            <input type="hidden" name="team_id" value="{{ team.id|attr }}">
+                                            <input type="hidden" name="pid" value="{{ patient.pid|attr }}">
+                                            <button class="btn btn-sm btn-outline-primary" type="submit">{{ 'Apply to whole team'|xlt }}</button>
+                                        </form>
+                                    </li>
+                                {% endfor %}
+                            </ul>
+                        {% else %}
+                            <p class="text-muted mb-0">{{ 'Assign patients to use care team sync.'|xlt }}</p>
+                        {% endif %}
+                    {% else %}
+                        <p class="text-muted mb-0">{{ 'Care team sync requires OpenEMR 8.x care team tables (care_teams and care_team_member). Legacy 7.x demographics care team fields are not synced.'|xlt }}</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="card mb-4">
                 <div class="card-header">{{ 'Staff on this team'|xlt }}</div>
                 <div class="card-body">
                     <p class="text-muted">{{ 'Any active OpenEMR user can be added, including care staff who are not marked as clinical providers.'|xlt }}</p>
@@ -125,8 +189,30 @@
             <div class="card">
                 <div class="card-header">{{ 'Patients on this team'|xlt }}</div>
                 <div class="card-body">
-                    <p class="text-muted">{{ 'A patient can belong to one active team. Order is the round order on the visit dashboard. Unassigning keeps past visits.'|xlt }}</p>
+                    <p class="text-muted">{{ 'A patient can belong to one active team. Order is the round order on the visit dashboard. Team join controls the earliest date visits can be recorded; adjust it when logging visits before the assignment day. Unassigning keeps past visits.'|xlt }}</p>
                     {% if patients %}
+                        {% for patient in patients %}
+                            <form id="join-form-{{ patient.pid|attr }}" method="post" class="d-none">
+                                <input type="hidden" name="csrf_token" value="{{ csrf|attr }}">
+                                <input type="hidden" name="action" value="update_patient_join">
+                                <input type="hidden" name="team_id" value="{{ team.id|attr }}">
+                                <input type="hidden" name="pid" value="{{ patient.pid|attr }}">
+                                {% if joinConfirm and joinConfirm.pid == patient.pid %}
+                                    <input type="hidden" name="confirm_affected_count" value="{{ joinConfirm.affected|attr }}">
+                                {% endif %}
+                            </form>
+                        {% endfor %}
+                        {% if joinConfirm %}
+                            <div class="alert alert-warning">
+                                {{ 'Moving the team join date later would hide recorded visits on the dashboard. Affected visit count:'|xlt }}
+                                <strong>{{ joinConfirm.affected|text }}</strong>.
+                                {{ 'Confirm to save anyway, or choose an earlier join date.'|xlt }}
+                                <button class="btn btn-sm btn-warning ml-2" type="submit"
+                                        form="join-form-{{ joinConfirm.pid|attr }}"
+                                        name="confirm_affected_visits" value="1">{{ 'Confirm save'|xlt }}</button>
+                            </div>
+                        {% endif %}
+                        <p class="text-muted small">{{ 'Team join date and time use the OpenEMR clinic timezone (same as other module timestamps).'|xlt }}</p>
                         <form method="post">
                             <input type="hidden" name="csrf_token" value="{{ csrf|attr }}">
                             <input type="hidden" name="action" value="save_order">
@@ -136,11 +222,13 @@
                                     <tr>
                                         <th>{{ 'Order'|xlt }}</th>
                                         <th>{{ 'Patient'|xlt }}</th>
+                                        <th>{{ 'Team join'|xlt }}</th>
                                         <th></th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {% for patient in patients %}
+                                        {% set joinValue = joinConfirm and joinConfirm.pid == patient.pid ? joinConfirm.assigned_at : patient.assigned_at_input %}
                                         <tr>
                                             <td style="width: 6rem;">
                                                 <input class="form-control form-control-sm" type="number" min="0" name="position[{{ patient.pid }}]" value="{{ patient.position|attr }}">
@@ -148,6 +236,10 @@
                                             <td>
                                                 {{ patient.name|text }}
                                                 {% if patient.pubpid %}<span class="text-muted">({{ patient.pubpid|text }})</span>{% endif %}
+                                            </td>
+                                            <td style="min-width: 14rem;">
+                                                <input class="form-control form-control-sm d-inline-block mr-2" style="max-width: 14rem;" type="datetime-local" name="assigned_at" form="join-form-{{ patient.pid|attr }}" value="{{ joinValue|attr }}" required>
+                                                <button class="btn btn-sm btn-outline-primary" type="submit" form="join-form-{{ patient.pid|attr }}">{{ 'Save'|xlt }}</button>
                                             </td>
                                             <td class="text-right">
                                                 <button class="btn btn-sm btn-outline-danger" type="submit" form="unassign-{{ patient.pid }}">{{ 'Unassign'|xlt }}</button>
