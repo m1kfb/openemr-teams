@@ -50,6 +50,20 @@ final class VisitSlotTest extends TestCase
         self::assertSame([], $draft->errors);
     }
 
+    public function testRecordedSlotAcceptsShorthandTimes(): void
+    {
+        $draft = SlotDraft::fromInput('', '630', '700');
+        self::assertSame(VisitStatus::RECORDED, $draft->status);
+        self::assertSame(390, $draft->timeIn);
+        self::assertSame(420, $draft->timeOut);
+        self::assertSame([], $draft->errors);
+
+        $overnight = SlotDraft::fromInput('', '2345', '2415');
+        self::assertSame(VisitStatus::RECORDED, $overnight->status);
+        self::assertSame((23 * 60) + 45, $overnight->timeIn);
+        self::assertSame((24 * 60) + 15, $overnight->timeOut);
+    }
+
     public function testOneSidedOrBackwardsTimesAreRejected(): void
     {
         $missing = SlotDraft::fromInput('', '06:00', '');

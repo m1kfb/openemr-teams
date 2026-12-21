@@ -2,16 +2,59 @@
     font-size: 0.92rem;
 }
 
+.provider-teams .visit-time-pair {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
 .provider-teams .visit-matrix .time-input {
-    width: 5.6rem;
+    width: 4.5rem;
     display: inline-block;
+    font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.provider-teams .visit-time-sep {
+    color: #6c757d;
+    font-size: 0.85rem;
+    flex-shrink: 0;
+}
+
+.provider-teams .visit-cell-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+}
+
+.provider-teams .visit-cell-meta-left {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.provider-teams .visit-nr-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    cursor: pointer;
+}
+
+.provider-teams .visit-period-missed .time-input {
+    opacity: 0.45;
+    background-color: #f8f9fa;
 }
 
 .provider-teams .visit-matrix .duration {
-    display: block;
-    margin-top: 0.15rem;
     color: #6c757d;
     font-size: 0.75rem;
+    text-align: right;
+}
+
+.provider-teams .visit-meta-missed-text {
+    color: #856404;
+    font-weight: 500;
 }
 
 .provider-teams .missed-label {
@@ -20,16 +63,46 @@
 }
 
 .provider-teams .visit-patient-row.visit-row-unsaved td {
-    background-color: #fff3cd;
+    background-color: #fff9e6;
 }
 
-.provider-teams .visit-row-error:empty {
+.provider-teams .visit-patient-row.visit-row-unsaved .save-patient-row.btn-outline-primary {
+    color: #fff;
+    background-color: #007bff;
+    border-color: #007bff;
+}
+
+.provider-teams .visit-patient-row.visit-row-saved td {
+    background-color: #e9f7ef;
+    transition: background-color 0.4s;
+}
+
+.provider-teams .visit-row-error:empty,
+.provider-teams .visit-row-saved-indicator:empty {
     display: none;
 }
 
 .provider-teams .visit-row-error {
     margin-top: 0.35rem;
     max-width: 14rem;
+}
+
+.provider-teams .visit-row-saved-indicator {
+    margin-top: 0.25rem;
+}
+
+.provider-teams #quick-visit-entry .qe-period.btn-primary .qe-period-suffix {
+    opacity: 0.9;
+}
+
+.provider-teams #quick-visit-entry #qe-in:read-only,
+.provider-teams #quick-visit-entry #qe-out:read-only {
+    opacity: 0.45;
+    background-color: #f8f9fa;
+}
+
+.provider-teams #quick-visit-entry.is-collapsed .card-body {
+    display: none;
 }
 
 .provider-teams .print-only {

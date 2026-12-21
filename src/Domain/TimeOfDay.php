@@ -24,11 +24,54 @@ final class TimeOfDay
         if (str_starts_with($value, '.')) {
             $value = substr($value, 1);
         }
+        $parsed = self::parseColonOrDot($value)
+            ?? self::parseSpaceSeparated($value)
+            ?? self::parseDigitShorthand($value)
+            ?? self::parseHourOnly($value);
+        return $parsed;
+    }
+
+    private static function parseColonOrDot(string $value): ?int
+    {
         if (preg_match('/^(\d{1,2})[:.](\d{2})$/', $value, $matches) !== 1) {
             return null;
         }
-        $hours = (int) $matches[1];
-        $minutes = (int) $matches[2];
+        return self::hoursMinutesToMinutes((int) $matches[1], (int) $matches[2]);
+    }
+
+    private static function parseSpaceSeparated(string $value): ?int
+    {
+        if (preg_match('/^(\d{1,2})\s+(\d{2})$/', $value, $matches) !== 1) {
+            return null;
+        }
+        return self::hoursMinutesToMinutes((int) $matches[1], (int) $matches[2]);
+    }
+
+    private static function parseDigitShorthand(string $value): ?int
+    {
+        if (preg_match('/^\d{3,4}$/', $value) !== 1) {
+            return null;
+        }
+        if (strlen($value) === 3) {
+            $hours = (int) substr($value, 0, 1);
+            $minutes = (int) substr($value, 1, 2);
+        } else {
+            $hours = (int) substr($value, 0, 2);
+            $minutes = (int) substr($value, 2, 2);
+        }
+        return self::hoursMinutesToMinutes($hours, $minutes);
+    }
+
+    private static function parseHourOnly(string $value): ?int
+    {
+        if (preg_match('/^\d{1,2}$/', $value) !== 1) {
+            return null;
+        }
+        return self::hoursMinutesToMinutes((int) $value, 0);
+    }
+
+    private static function hoursMinutesToMinutes(int $hours, int $minutes): ?int
+    {
         if ($hours > 47 || $minutes > 59) {
             return null;
         }
