@@ -95,6 +95,12 @@
     opacity: 0.9;
 }
 
+.provider-teams #quick-visit-entry #qe-in:read-only,
+.provider-teams #quick-visit-entry #qe-out:read-only {
+    opacity: 0.45;
+    background-color: #f8f9fa;
+}
+
 .provider-teams #quick-visit-entry.is-collapsed .card-body {
     display: none;
 }

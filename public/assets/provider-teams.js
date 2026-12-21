@@ -274,12 +274,13 @@
     var bindTimeInput = function (input, onDirty) {
         var row = input.closest(".visit-patient-row");
         var key = input.getAttribute("data-slot");
-        var onNormalize = function () {
+        var onBlurValidate = function () {
             var pair = getInOutForKey(key);
             if (!pair.timeIn || !pair.timeOut) {
                 return;
             }
-            var role = input.getAttribute("data-time-role");
+            var missed = getMissedForKey(key);
+            var missedOn = missed && missed.checked;
             var inMin = null;
             if (pair.timeIn.value.trim() !== "") {
                 var inParsed = normalizeTimeInput(pair.timeIn.value, null);
@@ -288,20 +289,16 @@
                     inMin = inParsed.minutes;
                 }
             }
-            if (role === "in" || input === pair.timeIn) {
-                var selfNorm = normalizeTimeInput(input.value, null);
-                if (selfNorm.valid && input.value.trim() !== "") {
-                    input.value = selfNorm.normalized;
-                }
-            } else {
+            if (pair.timeOut.value.trim() !== "") {
                 var outNorm = normalizeTimeInput(pair.timeOut.value, inMin);
-                if (outNorm.valid && pair.timeOut.value.trim() !== "") {
+                if (outNorm.valid && outNorm.minutes !== null) {
                     pair.timeOut.value = outNorm.normalized;
                 }
             }
+            validateTimePair(pair.timeIn, pair.timeOut, missedOn);
             updateDurationForKey(key);
         };
-        input.addEventListener("blur", onNormalize);
+        input.addEventListener("blur", onBlurValidate);
         input.addEventListener("input", function () {
             updateDurationForKey(key);
             if (row && onDirty) {
@@ -691,6 +688,9 @@
         var qeDuration = document.getElementById("qe-duration-display");
         var qeNextPatient = document.getElementById("qe-next-patient");
         var advanceMode = "patient";
+        var qeSaving = false;
+        var savingLabel = visitForm.getAttribute("data-saving-row-label") || "Saving…";
+        var qeSaveDefaultLabel = qeSave ? qeSave.textContent : "Save & next";
 
         var getRows = function () {
             return Array.prototype.slice.call(visitForm.querySelectorAll(".visit-patient-row"));
@@ -819,8 +819,22 @@
                 qeNotRequired.classList.toggle("btn-outline-secondary", !on);
                 qeNotRequired.setAttribute("aria-pressed", on ? "true" : "false");
             }
+            syncQeNotRequiredInputs();
             updateQeDurationDisplay();
             refreshPeriodSuffixes();
+        };
+
+        var syncQeNotRequiredInputs = function () {
+            var on = qeNotRequired && qeNotRequired.classList.contains("btn-warning");
+            if (qeIn) {
+                qeIn.readOnly = !!on;
+            }
+            if (qeOut) {
+                qeOut.readOnly = !!on;
+            }
+            quickEntry.querySelectorAll(".qe-dur-chip").forEach(function (chip) {
+                chip.disabled = !!on;
+            });
         };
 
         var updateQeDurationDisplay = function () {
@@ -907,7 +921,10 @@
                 if (rowIndex < rows.length - 1 && qePatient) {
                     qePatient.selectedIndex = rowIndex + 1;
                 } else {
-                    setSelectedPeriod(periodKeys[0]);
+                    var patientModePeriodIndex = periodKeys.indexOf(period);
+                    if (patientModePeriodIndex < periodKeys.length - 1) {
+                        setSelectedPeriod(periodKeys[patientModePeriodIndex + 1]);
+                    }
                 }
             }
             loadSlotIntoQuickEntry();
@@ -961,11 +978,15 @@
                     qeIn.value = "";
                     qeOut.value = "";
                 }
+                syncQeNotRequiredInputs();
                 updateQeDurationDisplay();
             });
         }
         quickEntry.querySelectorAll(".qe-dur-chip").forEach(function (chip) {
             chip.addEventListener("click", function () {
+                if (chip.disabled) {
+                    return;
+                }
                 var add = parseInt(chip.getAttribute("data-minutes") || "0", 10);
                 var inNorm = normalizeTimeInput(qeIn ? qeIn.value : "", null);
                 if (!inNorm.valid || inNorm.minutes === null) {
@@ -999,16 +1020,60 @@
             }
             updateQeDurationDisplay();
         };
+
+        var normalizeQeFieldsOnBlur = function () {
+            if (qeNotRequired && qeNotRequired.classList.contains("btn-warning")) {
+                updateQeDurationDisplay();
+                return;
+            }
+            var inMin = null;
+            if (qeIn && qeIn.value.trim() !== "") {
+                var inNorm = normalizeTimeInput(qeIn.value, null);
+                if (inNorm.valid && inNorm.minutes !== null) {
+                    qeIn.value = inNorm.normalized;
+                    inMin = inNorm.minutes;
+                    qeIn.classList.remove("is-invalid");
+                } else {
+                    qeIn.classList.add("is-invalid");
+                }
+            } else if (qeIn) {
+                qeIn.classList.remove("is-invalid");
+            }
+            if (qeOut && qeOut.value.trim() !== "") {
+                var outNorm = normalizeTimeInput(qeOut.value, inMin);
+                if (outNorm.valid && outNorm.minutes !== null) {
+                    qeOut.value = outNorm.normalized;
+                    qeOut.classList.remove("is-invalid");
+                } else {
+                    qeOut.classList.add("is-invalid");
+                }
+            } else if (qeOut) {
+                qeOut.classList.remove("is-invalid");
+            }
+            updateQeDurationDisplay();
+        };
+
         if (qeIn) {
             qeIn.addEventListener("input", onQeTimeInput);
-            qeIn.addEventListener("blur", onQeTimeInput);
+            qeIn.addEventListener("blur", normalizeQeFieldsOnBlur);
         }
         if (qeOut) {
             qeOut.addEventListener("input", onQeTimeInput);
-            qeOut.addEventListener("blur", onQeTimeInput);
+            qeOut.addEventListener("blur", normalizeQeFieldsOnBlur);
         }
 
+        var resetQeSaveUi = function () {
+            qeSaving = false;
+            if (qeSave) {
+                qeSave.disabled = false;
+                qeSave.textContent = qeSaveDefaultLabel;
+            }
+        };
+
         var performQeSave = function () {
+            if (qeSaving) {
+                return;
+            }
             var pid = selectedPid();
             var period = selectedPeriod();
             if (!pid) {
@@ -1034,6 +1099,11 @@
                 return;
             }
             var button = row.querySelector(".save-patient-row");
+            qeSaving = true;
+            if (qeSave) {
+                qeSave.disabled = true;
+                qeSave.textContent = savingLabel;
+            }
             saveRowViaFetch(row, button).then(function (data) {
                 if (data && data.ok === true) {
                     updateProgress();
@@ -1047,6 +1117,8 @@
                 if (button) {
                     button.textContent = retryRowLabel;
                 }
+            }).finally(function () {
+                resetQeSaveUi();
             });
         };
 
@@ -1060,7 +1132,9 @@
             el.addEventListener("keydown", function (event) {
                 if (event.key === "Enter") {
                     event.preventDefault();
-                    performQeSave();
+                    if (!qeSaving) {
+                        performQeSave();
+                    }
                 }
             });
         });
