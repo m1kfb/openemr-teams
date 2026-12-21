@@ -20,6 +20,17 @@ final class TimeOfDayTest extends TestCase
         self::assertSame(390, TimeOfDay::parse('6:30'));
     }
 
+    public function testParsesDigitShorthandAndSpaceSeparatedTimes(): void
+    {
+        self::assertSame(390, TimeOfDay::parse('630'));
+        self::assertSame(390, TimeOfDay::parse('0630'));
+        self::assertSame(855, TimeOfDay::parse('1415'));
+        self::assertSame(1455, TimeOfDay::parse('2415'));
+        self::assertSame(390, TimeOfDay::parse('6 30'));
+        self::assertSame(540, TimeOfDay::parse('9'));
+        self::assertSame(540, TimeOfDay::parse('09'));
+    }
+
     public function testParsesTimesAfterMidnight(): void
     {
         self::assertSame(1450, TimeOfDay::parse('24.10'));

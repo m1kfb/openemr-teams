@@ -16,7 +16,7 @@
     <div class="alert alert-danger no-print">{{ error|text }}</div>
 {% endfor %}
 
-<form method="get" class="card mb-3 no-print">
+<form method="get" id="visit-filter-form" class="card mb-3 no-print">
     <div class="card-body">
         <div class="form-row">
             <div class="form-group col-md-4">
@@ -40,7 +40,18 @@
             {% if mode == 'day' %}
                 <div class="form-group col-md-3">
                     <label for="date">{{ 'Date'|xlt }}</label>
-                    <input class="form-control" id="date" type="date" name="date" value="{{ date|attr }}" required>
+                    <div class="input-group">
+                        <div class="input-group-prepend">
+                            <button class="btn btn-outline-secondary visit-date-step" type="button" data-step="-1" aria-label="{{ 'Previous day'|xla }}">&#8249; {{ 'Prev'|xlt }}</button>
+                        </div>
+                        <input class="form-control" id="date" type="date" name="date" value="{{ date|attr }}" required>
+                        <div class="input-group-append">
+                            <button class="btn btn-outline-secondary visit-date-step" type="button" data-step="1" aria-label="{{ 'Next day'|xla }}">{{ 'Next'|xlt }} &#8250;</button>
+                        </div>
+                    </div>
+                    {% if date != today %}
+                        <button class="btn btn-outline-secondary btn-sm mt-1 visit-date-today" type="button" data-today="{{ today|attr }}">{{ 'Today'|xlt }}</button>
+                    {% endif %}
                 </div>
                 <input type="hidden" name="date_from" value="{{ dateFrom|attr }}">
                 <input type="hidden" name="date_to" value="{{ dateTo|attr }}">
@@ -76,7 +87,7 @@
 {% elseif rows is empty and errors is empty %}
     <div class="alert alert-info">{{ 'No patients are on this team for these dates. Assign patients from the Teams page.'|xlt }}</div>
 {% else %}
-    <form method="post" id="visit-day-form" class="visit-day-form" data-save-row-label="{{ 'Save row'|xla }}" data-retry-row-label="{{ 'Retry'|xla }}" data-row-save-failed="{{ 'Could not save this row. Fix any errors and try again.'|xla }}">
+    <form method="post" id="visit-day-form" class="visit-day-form" data-save-row-label="{{ 'Save row'|xla }}" data-retry-row-label="{{ 'Retry'|xla }}" data-saving-row-label="{{ 'Saving…'|xla }}" data-saved-row-label="{{ 'Saved'|xla }}" data-row-save-failed="{{ 'Could not save this row. Fix any errors and try again.'|xla }}" data-period-keys="{{ periodKeys|join(',')|attr }}">
         <input type="hidden" name="csrf_token" value="{{ csrf|attr }}">
         <input type="hidden" name="team_id" value="{{ team.id|attr }}">
         <input type="hidden" name="date" value="{{ date|attr }}">
@@ -96,6 +107,73 @@
                             </div>
                         {% endfor %}
                     {% endif %}
+                </div>
+            </div>
+
+            <div class="card mb-3 no-print" id="quick-visit-entry" data-period-morning="{{ 'Morning'|xla }}" data-period-midday="{{ 'Midday'|xla }}" data-period-afternoon="{{ 'Afternoon'|xla }}" data-period-evening="{{ 'Evening'|xla }}">
+                <div class="card-header d-flex justify-content-between align-items-center py-2">
+                    <div class="d-flex align-items-center">
+                        <span class="font-weight-bold mr-2">{{ 'Quick entry'|xlt }}</span>
+                        <span class="badge badge-secondary" id="qe-progress">0 / 0 {{ 'slots logged'|xlt }}</span>
+                    </div>
+                    <div class="d-flex align-items-center flex-wrap">
+                        <span class="small text-muted mr-2">{{ 'Advance:'|xlt }}</span>
+                        <div class="btn-group btn-group-sm mr-2" role="group" aria-label="{{ 'Advance after save'|xla }}">
+                            <button type="button" class="btn btn-outline-secondary qe-advance active" data-advance="patient">{{ 'Next patient'|xlt }}</button>
+                            <button type="button" class="btn btn-outline-secondary qe-advance" data-advance="period">{{ 'Next period'|xlt }}</button>
+                        </div>
+                        <span class="small text-muted mr-2 d-none d-xl-inline">{{ 'Enter saves'|xlt }}</span>
+                        <button type="button" class="btn btn-sm btn-link" id="qe-toggle-collapse" aria-expanded="true">{{ 'Hide'|xlt }}</button>
+                    </div>
+                </div>
+                <div class="card-body py-3" id="qe-body">
+                    <div class="form-row">
+                        <div class="col-lg-4 mb-2">
+                            <label class="small text-muted mb-1" for="qe-patient">{{ 'Patient'|xlt }}</label>
+                            <div class="input-group input-group-sm">
+                                <select id="qe-patient" class="form-control form-control-sm"></select>
+                                <div class="input-group-append">
+                                    <button type="button" class="btn btn-outline-secondary" id="qe-next-patient" aria-label="{{ 'Next patient'|xla }}">{{ 'Next'|xlt }} &#8250;</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-5 mb-2">
+                            <span class="small text-muted d-block mb-1">{{ 'Period'|xlt }}</span>
+                            <div class="btn-group btn-group-sm w-100" id="qe-period-group" role="group">
+                                {% for period in periods %}
+                                    <button type="button" class="btn btn-outline-secondary qe-period" data-period="{{ period.key|attr }}">{{ period.label|text }}</button>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        <div class="col-lg-3 mb-2 d-flex align-items-end">
+                            <button type="button" class="btn btn-sm btn-outline-secondary btn-block" id="qe-not-required">{{ 'Not required'|xlt }}</button>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="col-md-2 mb-2">
+                            <label class="small text-muted mb-1" for="qe-in">{{ 'Time in'|xlt }}</label>
+                            <input id="qe-in" type="text" inputmode="numeric" maxlength="5" placeholder="06:30" class="form-control form-control-sm text-monospace font-weight-bold qe-time-input" autocomplete="off">
+                        </div>
+                        <div class="col-md-4 mb-2">
+                            <span class="small text-muted d-block mb-1">{{ 'Duration'|xlt }}</span>
+                            <div class="btn-group btn-group-sm w-100" role="group">
+                                <button type="button" class="btn btn-outline-secondary qe-dur-chip" data-minutes="15">+15m</button>
+                                <button type="button" class="btn btn-outline-secondary qe-dur-chip" data-minutes="30">+30m</button>
+                                <button type="button" class="btn btn-outline-secondary qe-dur-chip" data-minutes="45">+45m</button>
+                                <button type="button" class="btn btn-outline-secondary qe-dur-chip" data-minutes="60">+60m</button>
+                            </div>
+                        </div>
+                        <div class="col-md-2 mb-2">
+                            <label class="small text-muted mb-1" for="qe-out">{{ 'Time out'|xlt }}</label>
+                            <input id="qe-out" type="text" inputmode="numeric" maxlength="5" placeholder="07:00" class="form-control form-control-sm text-monospace font-weight-bold qe-time-input" autocomplete="off">
+                        </div>
+                        <div class="col-md-2 mb-2 d-flex align-items-end">
+                            <div id="qe-duration-display" class="w-100"></div>
+                        </div>
+                        <div class="col-md-2 mb-2 d-flex align-items-end">
+                            <button type="button" class="btn btn-sm btn-primary btn-block" id="qe-save-next">{{ 'Save & next'|xlt }}</button>
+                        </div>
+                    </div>
                 </div>
             </div>
         {% endif %}
@@ -125,20 +203,26 @@
                             <td>{{ row.dateDisplay|text }}</td>
                             {% for period in periods %}
                                 {% set slot = row.slots[period.key] %}
-                                <td>
+                                <td class="visit-slot-cell" data-pid="{{ row.pid|attr }}" data-period="{{ period.key|attr }}">
                                     {% if editable %}
-                                        <div class="no-print">
-                                            <input class="form-control form-control-sm time-input" data-slot="slot-{{ row.pid }}-{{ period.key }}" aria-label="{{ period.label|attr }} {{ 'time in'|xla }}" name="slot[{{ row.pid }}][{{ period.key }}][in]" value="{{ slot.timeInDisplay|attr }}" placeholder="06:30" maxlength="5">
-                                            <input class="form-control form-control-sm time-input" data-slot="slot-{{ row.pid }}-{{ period.key }}" aria-label="{{ period.label|attr }} {{ 'time out'|xla }}" name="slot[{{ row.pid }}][{{ period.key }}][out]" value="{{ slot.timeOutDisplay|attr }}" placeholder="07:00" maxlength="5">
-                                            <div class="form-check">
-                                                <input class="form-check-input missed-toggle" data-missed-for="slot-{{ row.pid }}-{{ period.key }}" type="checkbox" id="missed-{{ row.pid }}-{{ period.key }}" name="slot[{{ row.pid }}][{{ period.key }}][missed]" value="1" {% if slot.status == 'missed' %}checked{% endif %}>
-                                                <label class="form-check-label" for="missed-{{ row.pid }}-{{ period.key }}">{{ 'Not required'|xlt }}</label>
+                                        <div class="no-print visit-period-cell{% if slot.status == 'missed' %} visit-period-missed{% endif %}">
+                                            <div class="visit-time-pair">
+                                                <input class="form-control form-control-sm time-input" data-slot="slot-{{ row.pid }}-{{ period.key }}" data-time-role="in" aria-label="{{ period.label|attr }} {{ 'time in'|xla }}" name="slot[{{ row.pid }}][{{ period.key }}][in]" value="{{ slot.timeInDisplay|attr }}" placeholder="06:30" maxlength="5" inputmode="numeric" autocomplete="off">
+                                                <span class="visit-time-sep" aria-hidden="true">&ndash;</span>
+                                                <input class="form-control form-control-sm time-input" data-slot="slot-{{ row.pid }}-{{ period.key }}" data-time-role="out" aria-label="{{ period.label|attr }} {{ 'time out'|xla }}" name="slot[{{ row.pid }}][{{ period.key }}][out]" value="{{ slot.timeOutDisplay|attr }}" placeholder="07:00" maxlength="5" inputmode="numeric" autocomplete="off">
                                             </div>
-                                            {% if slot.durationDisplay %}
-                                                <span class="duration">{{ slot.durationDisplay|text }}</span>
-                                            {% endif %}
+                                            <div class="visit-cell-meta">
+                                                <span class="visit-cell-meta-left">
+                                                    <label class="visit-nr-label mb-0" title="{{ 'Not required'|xla }}">
+                                                        <input class="missed-toggle" data-missed-for="slot-{{ row.pid }}-{{ period.key }}" type="checkbox" id="missed-{{ row.pid }}-{{ period.key }}" name="slot[{{ row.pid }}][{{ period.key }}][missed]" value="1" aria-label="{{ 'Not required'|xla }}" {% if slot.status == 'missed' %}checked{% endif %}>
+                                                        <span class="small">N/R</span>
+                                                    </label>
+                                                    <button type="button" class="btn btn-link btn-sm p-0 quick-add-30" data-slot="slot-{{ row.pid }}-{{ period.key }}">+30m</button>
+                                                </span>
+                                                <span class="duration{% if slot.status == 'missed' %} visit-meta-missed-text{% endif %}">{% if slot.status == 'missed' %}{{ 'Not required'|xlt }}{% else %}{{ slot.durationDisplay|text }}{% endif %}</span>
+                                            </div>
                                         </div>
-                                        <div class="print-only">
+                                        <div class="print-only visit-print-slot">
                                             {% if slot.status == 'missed' %}
                                                 <span class="missed-label">{{ 'Not required'|xlt }}</span>
                                             {% elseif slot.timeInDisplay %}
@@ -160,6 +244,7 @@
                             {% if editable %}
                                 <td class="no-print visit-row-actions">
                                     <button class="btn btn-sm btn-outline-primary save-patient-row" type="button" data-pid="{{ row.pid|attr }}">{{ 'Save row'|xlt }}</button>
+                                    <div class="visit-row-saved-indicator text-success small" aria-live="polite"></div>
                                     <div class="visit-row-error text-danger small" role="alert"></div>
                                 </td>
                             {% endif %}
